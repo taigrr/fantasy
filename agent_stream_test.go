@@ -1135,3 +1135,75 @@ func TestStreamingAgent_ToolErrorIsNotRetried(t *testing.T) {
 		})
 	}
 }
+
+func TestStreamingAgentPersistMessages(t *testing.T) {
+	t.Parallel()
+
+	toolStep := func(yield func(StreamPart) bool, id string) {
+		if !yield(StreamPart{Type: StreamPartTypeToolCall, ID: id, ToolCallName: "echo", ToolCallInput: `{"message": "hi"}`}) {
+			return
+		}
+		yield(StreamPart{Type: StreamPartTypeFinish, FinishReason: FinishReasonToolCalls})
+	}
+
+	var prompts []Prompt
+	mockModel := &mockLanguageModel{
+		streamFunc: func(ctx context.Context, call Call) (StreamResponse, error) {
+			prompts = append(prompts, call.Prompt)
+			step := len(prompts)
+			return func(yield func(StreamPart) bool) {
+				switch step {
+				case 1:
+					toolStep(yield, "tool-1")
+				case 2:
+					toolStep(yield, "tool-2")
+				default:
+					if !yield(StreamPart{Type: StreamPartTypeTextDelta, ID: "text-1", Delta: "done"}) {
+						return
+					}
+					yield(StreamPart{Type: StreamPartTypeFinish, FinishReason: FinishReasonStop})
+				}
+			}, nil
+		},
+	}
+
+	agent := NewAgent(mockModel, WithTools(&EchoTool{}))
+	aside := NewUserMessage("by the way")
+	_, err := agent.Stream(context.Background(), AgentStreamCall{
+		Prompt: "start",
+		PrepareStep: func(ctx context.Context, options PrepareStepFunctionOptions) (context.Context, PrepareStepResult, error) {
+			if options.StepNumber != 1 {
+				return ctx, PrepareStepResult{}, nil
+			}
+			return ctx, PrepareStepResult{
+				Messages:        append(options.Messages, aside),
+				PersistMessages: []Message{aside},
+			}, nil
+		},
+	})
+	require.NoError(t, err)
+	require.Len(t, prompts, 3)
+
+	asideIndex := func(prompt Prompt) int {
+		for i, msg := range prompt {
+			if msg.Role != MessageRoleUser || len(msg.Content) == 0 {
+				continue
+			}
+			if text, ok := AsContentType[TextPart](msg.Content[0]); ok && text.Text == "by the way" {
+				return i
+			}
+		}
+		return -1
+	}
+
+	require.Equal(t, -1, asideIndex(prompts[0]))
+	require.Equal(t, len(prompts[1])-1, asideIndex(prompts[1]))
+
+	// The aside stays in place on the next step: after step one's
+	// tool result and before step two's assistant message.
+	idx := asideIndex(prompts[2])
+	require.Equal(t, asideIndex(prompts[1]), idx)
+	require.Equal(t, MessageRoleTool, prompts[2][idx-1].Role)
+	require.Equal(t, MessageRoleAssistant, prompts[2][idx+1].Role)
+	require.Len(t, prompts[2], len(prompts[1])+2)
+}

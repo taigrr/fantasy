@@ -112,6 +112,13 @@ type PrepareStepResult struct {
 	ActiveTools     []string
 	DisableAllTools bool
 	Tools           []AgentTool
+	// PersistMessages are added to the conversation history so every
+	// later step of the same call sees them, placed after the output of
+	// the previous steps and before this step's output. Use it for
+	// messages injected mid-call, such as a user note that arrived while
+	// tools ran. They are not added to this step's input: include them in
+	// Messages as well, where they belong for this step.
+	PersistMessages []Message
 }
 
 // ToolCallRepairOptions contains the options for repairing a tool call.
@@ -490,6 +497,7 @@ func (a *agent) Generate(ctx context.Context, opts AgentCall) (*AgentResult, err
 			if prepared.Tools != nil {
 				stepTools = prepared.Tools
 			}
+			responseMessages = append(responseMessages, prepared.PersistMessages...)
 		}
 
 		// Recreate prompt with potentially modified system prompt
@@ -982,6 +990,7 @@ func (a *agent) Stream(ctx context.Context, opts AgentStreamCall) (*AgentResult,
 			if prepared.Tools != nil {
 				stepTools = prepared.Tools
 			}
+			responseMessages = append(responseMessages, prepared.PersistMessages...)
 		}
 
 		// Recreate prompt with potentially modified system prompt
