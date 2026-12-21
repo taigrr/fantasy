@@ -262,6 +262,9 @@ var responsesReasoningModelIDs = []string{
 	"global.openai.gpt-6-astra",
 	"global.openai.gpt-6-sol",
 	"global.openai.gpt-6-luna",
+	"gpt-6.1-astra",
+	"gpt-6.2-astra",
+	"gpt-6.3-astra",
 	"gpt-oss-120b",
 }
 
@@ -436,4 +439,22 @@ func (m *WebSearchCallMetadata) UnmarshalJSON(data []byte) error {
 	}
 	*m = WebSearchCallMetadata(p)
 	return nil
+}
+
+// gpt6Pattern matches GPT-6 model IDs, both the original dash form
+// (gpt-6-astra) and the dotted point releases (gpt-6.3-astra).
+var gpt6Pattern = regexp.MustCompile(`gpt-6(?:\.\d+)?-`)
+
+// isGPT6 reports whether modelID names a GPT-6 model anywhere in the
+// ID, so Bedrock (openai.) and inference-profile (us.openai.) forms
+// match too.
+func isGPT6(modelID string) bool {
+	return gpt6Pattern.MatchString(strings.ToLower(modelID))
+}
+
+// isDirectGPT6 reports whether modelID is a GPT-6 model addressed
+// directly on OpenAI, without a Bedrock prefix.
+func isDirectGPT6(modelID string) bool {
+	loc := gpt6Pattern.FindStringIndex(strings.ToLower(modelID))
+	return loc != nil && loc[0] == 0
 }
