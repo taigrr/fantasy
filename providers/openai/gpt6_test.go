@@ -53,6 +53,7 @@ func TestGPT6Responses(t *testing.T) {
 	t.Parallel()
 	for _, id := range []string{
 		"gpt-6-astra", "gpt-6-sol", "gpt-6-luna",
+		"gpt-6.1-astra", "gpt-6.2-astra", "gpt-6.3-astra",
 		"openai.gpt-6-astra", "openai.gpt-6-sol", "openai.gpt-6-luna",
 		"us.openai.gpt-6-astra", "us.openai.gpt-6-sol", "us.openai.gpt-6-luna",
 		"global.openai.gpt-6-astra", "global.openai.gpt-6-sol", "global.openai.gpt-6-luna",
@@ -83,4 +84,28 @@ func TestGPT6Responses(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestGPT6Matching(t *testing.T) {
+	t.Parallel()
+	for id, want := range map[string][2]bool{
+		"gpt-6-astra":          {true, true},
+		"gpt-6.3-astra":        {true, true},
+		"GPT-6.3-Astra":        {true, true},
+		"us.openai.gpt-6-luna": {true, false},
+		"openai.gpt-6.3-astra": {true, false},
+		"gpt-60-astra":         {false, false},
+		"gpt-5.6-sol":          {false, false},
+		"gpt-6":                {false, false},
+	} {
+		require.Equal(t, want[0], isGPT6(id), id)
+		require.Equal(t, want[1], isDirectGPT6(id), id)
+	}
+}
+
+func TestGPT63FlexProcessing(t *testing.T) {
+	t.Parallel()
+	require.True(t, getResponsesModelConfig("gpt-6.3-astra").supportsFlexProcessing)
+	require.False(t, getResponsesModelConfig("us.openai.gpt-6.3-astra").supportsFlexProcessing)
+	require.True(t, supportsFlexProcessing("gpt-6.3-astra"))
 }
