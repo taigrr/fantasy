@@ -63,6 +63,8 @@ var adaptiveOnlyThinkingFamilies = []string{
 	"claude-fable-5-2",
 	"claude-mythos-5-1",
 	"claude-mythos-5-2",
+	"claude-opus-5-6",
+	"claude-sonnet-5-6",
 }
 
 // defaultsToAdaptiveThinking reports whether the model must always be sent
@@ -82,6 +84,8 @@ func defaultsToAdaptiveThinking(model string) bool {
 // are accepted.
 var forcedToolChoiceRejectingFamilies = []string{
 	"claude-opus-5-5",
+	"claude-opus-5-6",
+	"claude-sonnet-5-6",
 }
 
 // rejectsForcedToolChoice reports whether the model refuses forced tool use.

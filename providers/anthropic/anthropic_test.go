@@ -762,6 +762,132 @@ func TestGenerate_SendsThinkingDisplay(t *testing.T) {
 			wantDisplay: "summarized",
 		},
 		{
+			name:  "defaults to adaptive claude-opus-5-6",
+			model: "claude-opus-5-6",
+			options: func() *ProviderOptions {
+				return &ProviderOptions{}
+			},
+			wantType:    "adaptive",
+			wantDisplay: "summarized",
+		},
+		{
+			name:  "ignores budget thinking for adaptive claude-opus-5-6",
+			model: "claude-opus-5-6",
+			options: func() *ProviderOptions {
+				return &ProviderOptions{Thinking: &ThinkingProviderOption{BudgetTokens: 2048}}
+			},
+			wantType:    "adaptive",
+			wantDisplay: "summarized",
+		},
+		{
+			name:  "defaults to adaptive us.anthropic.claude-opus-5-6",
+			model: "us.anthropic.claude-opus-5-6",
+			options: func() *ProviderOptions {
+				return &ProviderOptions{}
+			},
+			wantType:    "adaptive",
+			wantDisplay: "summarized",
+		},
+		{
+			name:  "ignores budget thinking for adaptive us.anthropic.claude-opus-5-6",
+			model: "us.anthropic.claude-opus-5-6",
+			options: func() *ProviderOptions {
+				return &ProviderOptions{Thinking: &ThinkingProviderOption{BudgetTokens: 2048}}
+			},
+			wantType:    "adaptive",
+			wantDisplay: "summarized",
+		},
+		{
+			name:  "defaults to adaptive global.anthropic.claude-opus-5-6",
+			model: "global.anthropic.claude-opus-5-6",
+			options: func() *ProviderOptions {
+				return &ProviderOptions{}
+			},
+			wantType:    "adaptive",
+			wantDisplay: "summarized",
+		},
+		{
+			name:  "ignores budget thinking for adaptive global.anthropic.claude-opus-5-6",
+			model: "global.anthropic.claude-opus-5-6",
+			options: func() *ProviderOptions {
+				return &ProviderOptions{Thinking: &ThinkingProviderOption{BudgetTokens: 2048}}
+			},
+			wantType:    "adaptive",
+			wantDisplay: "summarized",
+		},
+		{
+			name:  "defaults to adaptive claude-sonnet-5-6",
+			model: "claude-sonnet-5-6",
+			options: func() *ProviderOptions {
+				return &ProviderOptions{}
+			},
+			wantType:    "adaptive",
+			wantDisplay: "summarized",
+		},
+		{
+			name:  "ignores budget thinking for adaptive claude-sonnet-5-6",
+			model: "claude-sonnet-5-6",
+			options: func() *ProviderOptions {
+				return &ProviderOptions{Thinking: &ThinkingProviderOption{BudgetTokens: 2048}}
+			},
+			wantType:    "adaptive",
+			wantDisplay: "summarized",
+		},
+		{
+			name:  "defaults to adaptive us.anthropic.claude-sonnet-5-6",
+			model: "us.anthropic.claude-sonnet-5-6",
+			options: func() *ProviderOptions {
+				return &ProviderOptions{}
+			},
+			wantType:    "adaptive",
+			wantDisplay: "summarized",
+		},
+		{
+			name:  "ignores budget thinking for adaptive us.anthropic.claude-sonnet-5-6",
+			model: "us.anthropic.claude-sonnet-5-6",
+			options: func() *ProviderOptions {
+				return &ProviderOptions{Thinking: &ThinkingProviderOption{BudgetTokens: 2048}}
+			},
+			wantType:    "adaptive",
+			wantDisplay: "summarized",
+		},
+		{
+			name:  "defaults to adaptive global.anthropic.claude-sonnet-5-6",
+			model: "global.anthropic.claude-sonnet-5-6",
+			options: func() *ProviderOptions {
+				return &ProviderOptions{}
+			},
+			wantType:    "adaptive",
+			wantDisplay: "summarized",
+		},
+		{
+			name:  "ignores budget thinking for adaptive global.anthropic.claude-sonnet-5-6",
+			model: "global.anthropic.claude-sonnet-5-6",
+			options: func() *ProviderOptions {
+				return &ProviderOptions{Thinking: &ThinkingProviderOption{BudgetTokens: 2048}}
+			},
+			wantType:    "adaptive",
+			wantDisplay: "summarized",
+		},
+		{
+			name:  "defaults to adaptive in.anthropic.claude-sonnet-5-6",
+			model: "in.anthropic.claude-sonnet-5-6",
+			options: func() *ProviderOptions {
+				return &ProviderOptions{}
+			},
+			wantType:    "adaptive",
+			wantDisplay: "summarized",
+		},
+		{
+			name:  "ignores budget thinking for adaptive in.anthropic.claude-sonnet-5-6",
+			model: "in.anthropic.claude-sonnet-5-6",
+			options: func() *ProviderOptions {
+				return &ProviderOptions{Thinking: &ThinkingProviderOption{BudgetTokens: 2048}}
+			},
+			wantType:    "adaptive",
+			wantDisplay: "summarized",
+		},
+		{
 			name:  "opus models use adaptive thinking when budget thinking configured",
 			model: "claude-opus-4-7",
 			options: func() *ProviderOptions {
@@ -861,6 +987,10 @@ func TestDefaultsToOmittedThinkingDisplay(t *testing.T) {
 		{name: "opus 5", model: "claude-opus-5", want: true},
 		{name: "opus 5.5", model: "claude-opus-5-5", want: true},
 		{name: "bedrock opus 5.5", model: "us.anthropic.claude-opus-5-5", want: true},
+		{name: "opus 5.6", model: "claude-opus-5-6", want: true},
+		{name: "bedrock global opus 5.6", model: "global.anthropic.claude-opus-5-6", want: true},
+		{name: "sonnet 5.6", model: "claude-sonnet-5-6", want: true},
+		{name: "bedrock in sonnet 5.6", model: "in.anthropic.claude-sonnet-5-6", want: true},
 		{name: "opus 5 dated", model: "claude-opus-5-20260115", want: true},
 		{name: "bedrock opus 5", model: "us.anthropic.claude-opus-5-v1:0", want: true},
 		{name: "sonnet 5", model: "claude-sonnet-5", want: true},
@@ -3413,6 +3543,80 @@ func TestDisplayDefaultDoesNotChangeThinkingMode(t *testing.T) {
 	require.True(t, requiresAdaptiveThinking("claude-mythos-preview"))
 	require.True(t, requiresAdaptiveThinking("claude-opus-5-5"))
 	require.True(t, requiresAdaptiveThinking("us.anthropic.claude-opus-5-5"))
+	require.True(t, requiresAdaptiveThinking("claude-sonnet-5-6"))
+}
+
+var opusSonnet56Models = []string{
+	"claude-opus-5-6",
+	"global.anthropic.claude-opus-5-6",
+	"us.anthropic.claude-opus-5-6",
+	"claude-sonnet-5-6",
+	"global.anthropic.claude-sonnet-5-6",
+	"us.anthropic.claude-sonnet-5-6",
+	"in.anthropic.claude-sonnet-5-6",
+}
+
+func TestOpusSonnet56ModelFamilies(t *testing.T) {
+	t.Parallel()
+
+	for _, model := range opusSonnet56Models {
+		require.True(t, defaultsToAdaptiveThinking(model), model)
+		require.True(t, requiresAdaptiveThinking(model), model)
+		require.True(t, rejectsForcedToolChoice(model), model)
+		require.True(t, defaultsToOmittedThinkingDisplay(model), model)
+	}
+	for _, model := range []string{"claude-opus-5", "claude-sonnet-5", "us.anthropic.claude-sonnet-5-v1:0", "claude-opus-4-7"} {
+		require.False(t, rejectsForcedToolChoice(model), model)
+		require.False(t, defaultsToAdaptiveThinking(model), model)
+	}
+}
+
+func TestOpusSonnet56StripSamplingAndForcedToolChoice(t *testing.T) {
+	t.Parallel()
+
+	for _, modelID := range opusSonnet56Models {
+		t.Run(modelID, func(t *testing.T) {
+			t.Parallel()
+
+			server, calls := newAnthropicJSONServer(mockAnthropicGenerateResponse())
+			defer server.Close()
+
+			provider, err := New(WithAPIKey("test-api-key"), WithBaseURL(server.URL))
+			require.NoError(t, err)
+			model, err := provider.LanguageModel(context.Background(), modelID)
+			require.NoError(t, err)
+
+			temperature := 0.2
+			topP := 0.9
+			topK := int64(40)
+			toolChoice := fantasy.ToolChoiceRequired
+			resp, err := model.Generate(context.Background(), fantasy.Call{
+				Prompt:      testPrompt(),
+				Temperature: &temperature,
+				TopP:        &topP,
+				TopK:        &topK,
+				Tools:       []fantasy.Tool{fantasy.FunctionTool{Name: "test"}},
+				ToolChoice:  &toolChoice,
+			})
+			require.NoError(t, err)
+			require.Len(t, resp.Warnings, 4)
+
+			call := awaitAnthropicCall(t, calls)
+			require.NotContains(t, call.body, "temperature")
+			require.NotContains(t, call.body, "top_p")
+			require.NotContains(t, call.body, "top_k")
+			got, ok := call.body["tool_choice"].(map[string]any)
+			require.True(t, ok)
+			require.Equal(t, "auto", got["type"])
+			thinking, ok := call.body["thinking"].(map[string]any)
+			require.True(t, ok)
+			require.Equal(t, "adaptive", thinking["type"])
+			require.Equal(t, "summarized", thinking["display"])
+			binding, ok := thinking["block_binding"].(map[string]any)
+			require.True(t, ok)
+			require.Equal(t, "drop_block", binding["prefix_mismatch_behavior"])
+		})
+	}
 }
 
 // Adaptive-only models reject non-default sampling parameters outright, so
