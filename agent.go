@@ -1666,8 +1666,75 @@ func (a *agent) processStepStream(ctx context.Context, stream StreamResponse, op
 		}
 	}
 
-	// All tool calls are now collected. Create the execution channel sized to
-	// avoid blocking during dispatch, start the coordinator, then flush the batch.
+	// Process buffered tool calls now that the finish reason is known.
+	// Abnormal finishes — length, content filter, provider error, unknown —
+	// can accompany arguments that were cut short: record the raw call in
+	// the step content, but never repair (repair may be an extra model
+	// call), never fire OnToolCall, and never dispatch (CHARM-2020).
+	abnormalFinish := stepFinishReason == FinishReasonLength ||
+		stepFinishReason == FinishReasonError ||
+		stepFinishReason == FinishReasonContentFilter ||
+		stepFinishReason == FinishReasonUnknown
+	// Splice each processed call into the position it was emitted at in the
+	// stream, so step content preserves the provider's ordering. Calls
+	// emitted back-to-back share the same recorded index; track insertions
+	// so they land in emission order, not reversed.
+	insertContent := func(at int, c Content) {
+		stepContent = append(stepContent, nil)
+		copy(stepContent[at+1:], stepContent[at:])
+		stepContent[at] = c
+	}
+	inserted := 0
+	for _, raw := range rawToolCalls {
+		at := raw.contentIndex + inserted
+		toolCall := raw.toolCall
+		if abnormalFinish {
+			stepToolCalls = append(stepToolCalls, toolCall)
+			insertContent(at, toolCall)
+			inserted++
+			continue
+		}
+		// Provider-executed tool calls (e.g. web search) were already run by
+		// the provider: record them and notify, but never validate, repair,
+		// or dispatch them.
+		if toolCall.ProviderExecuted {
+			insertContent(at, toolCall)
+			inserted++
+			if opts.OnToolCall != nil {
+				err := opts.OnToolCall(toolCall)
+				if err != nil {
+					return stepExecutionResult{}, err
+				}
+			}
+			continue
+		}
+		// Validate and potentially repair the tool call
+		validatedToolCall := a.validateAndRepairToolCall(ctx, toolCall, stepTools, execProviderTools, a.settings.systemPrompt, stepInputMessages, opts.RepairToolCall)
+		stepToolCalls = append(stepToolCalls, validatedToolCall)
+		insertContent(at, validatedToolCall)
+		inserted++
+
+		if opts.OnToolCall != nil {
+			err := opts.OnToolCall(validatedToolCall)
+			if err != nil {
+				return stepExecutionResult{}, err
+			}
+		}
+
+		// Determine if tool can run in parallel
+		isParallel := false
+		if tool, exists := toolMap[validatedToolCall.ToolName]; exists {
+			isParallel = tool.Info().Parallel
+		}
+
+		// Buffer dispatch until stream is fully consumed so that all
+		// OnToolCall callbacks complete before any tool result is written.
+		pendingDispatches = append(pendingDispatches, toolExecutionRequest{toolCall: validatedToolCall, parallel: isParallel})
+	}
+
+	// Every OnToolCall callback has returned without error. Only now create the
+	// execution channel, sized to the batch, and start the coordinator, so an
+	// early return above cannot leak it.
 	toolChan := make(chan toolExecutionRequest, len(pendingDispatches))
 	var toolExecutionWg sync.WaitGroup
 	var toolStateMu sync.Mutex
@@ -1734,72 +1801,6 @@ func (a *agent) processStepStream(ctx context.Context, stream StreamResponse, op
 			}
 		}
 	})
-
-	// Process buffered tool calls now that the finish reason is known.
-	// Abnormal finishes — length, content filter, provider error, unknown —
-	// can accompany arguments that were cut short: record the raw call in
-	// the step content, but never repair (repair may be an extra model
-	// call), never fire OnToolCall, and never dispatch (CHARM-2020).
-	abnormalFinish := stepFinishReason == FinishReasonLength ||
-		stepFinishReason == FinishReasonError ||
-		stepFinishReason == FinishReasonContentFilter ||
-		stepFinishReason == FinishReasonUnknown
-	// Splice each processed call into the position it was emitted at in the
-	// stream, so step content preserves the provider's ordering. Calls
-	// emitted back-to-back share the same recorded index; track insertions
-	// so they land in emission order, not reversed.
-	insertContent := func(at int, c Content) {
-		stepContent = append(stepContent, nil)
-		copy(stepContent[at+1:], stepContent[at:])
-		stepContent[at] = c
-	}
-	inserted := 0
-	for _, raw := range rawToolCalls {
-		at := raw.contentIndex + inserted
-		toolCall := raw.toolCall
-		if abnormalFinish {
-			stepToolCalls = append(stepToolCalls, toolCall)
-			insertContent(at, toolCall)
-			inserted++
-			continue
-		}
-		// Provider-executed tool calls (e.g. web search) were already run by
-		// the provider: record them and notify, but never validate, repair,
-		// or dispatch them.
-		if toolCall.ProviderExecuted {
-			insertContent(at, toolCall)
-			inserted++
-			if opts.OnToolCall != nil {
-				err := opts.OnToolCall(toolCall)
-				if err != nil {
-					return stepExecutionResult{}, err
-				}
-			}
-			continue
-		}
-		// Validate and potentially repair the tool call
-		validatedToolCall := a.validateAndRepairToolCall(ctx, toolCall, stepTools, execProviderTools, a.settings.systemPrompt, stepInputMessages, opts.RepairToolCall)
-		stepToolCalls = append(stepToolCalls, validatedToolCall)
-		insertContent(at, validatedToolCall)
-		inserted++
-
-		if opts.OnToolCall != nil {
-			err := opts.OnToolCall(validatedToolCall)
-			if err != nil {
-				return stepExecutionResult{}, err
-			}
-		}
-
-		// Determine if tool can run in parallel
-		isParallel := false
-		if tool, exists := toolMap[validatedToolCall.ToolName]; exists {
-			isParallel = tool.Info().Parallel
-		}
-
-		// Buffer dispatch until stream is fully consumed so that all
-		// OnToolCall callbacks complete before any tool result is written.
-		pendingDispatches = append(pendingDispatches, toolExecutionRequest{toolCall: validatedToolCall, parallel: isParallel})
-	}
 
 	// Dispatch all buffered tool calls now that every OnToolCall callback has
 	// been called, then close and wait. Dispatch only on an explicit
