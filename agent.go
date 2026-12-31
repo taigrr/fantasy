@@ -1741,9 +1741,11 @@ func (a *agent) processStepStream(ctx context.Context, stream StreamResponse, op
 	toolResults := make([]ToolResultContent, 0, len(pendingDispatches))
 	var toolExecutionErr error
 
-	// Semaphores for controlling parallelism.
+	// Parallel tools hold a read lock and sequential tools the write lock, so
+	// a sequential tool runs alone: after earlier tools finish and before later
+	// ones start. The coordinator takes the locks to preserve call order.
 	parallelSem := make(chan struct{}, 5)
-	var sequentialMu sync.Mutex
+	var exclusiveMu sync.RWMutex
 
 	// OnToolResult is serialized so callers never see concurrent invocations
 	// from parallel tools.
@@ -1762,8 +1764,10 @@ func (a *agent) processStepStream(ctx context.Context, stream StreamResponse, op
 		for req := range toolChan {
 			if req.parallel {
 				parallelSem <- struct{}{}
+				exclusiveMu.RLock()
 				toolExecutionWg.Go(func() {
 					defer func() { <-parallelSem }()
+					defer exclusiveMu.RUnlock()
 					result, isCriticalError := a.executeSingleTool(ctx, toolMap, execProviderToolMap, req.toolCall, onToolResult)
 					toolStateMu.Lock()
 					toolResults = append(toolResults, result)
@@ -1779,7 +1783,7 @@ func (a *agent) processStepStream(ctx context.Context, stream StreamResponse, op
 					toolStateMu.Unlock()
 				})
 			} else {
-				sequentialMu.Lock()
+				exclusiveMu.Lock()
 				result, isCriticalError := a.executeSingleTool(ctx, toolMap, execProviderToolMap, req.toolCall, onToolResult)
 				toolStateMu.Lock()
 				toolResults = append(toolResults, result)
@@ -1793,7 +1797,7 @@ func (a *agent) processStepStream(ctx context.Context, stream StreamResponse, op
 					}
 				}
 				toolStateMu.Unlock()
-				sequentialMu.Unlock()
+				exclusiveMu.Unlock()
 			}
 		}
 	})
