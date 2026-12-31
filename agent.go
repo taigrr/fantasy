@@ -1678,6 +1678,18 @@ func (a *agent) processStepStream(ctx context.Context, stream StreamResponse, op
 	parallelSem := make(chan struct{}, 5)
 	var sequentialMu sync.Mutex
 
+	// OnToolResult is serialized so callers never see concurrent invocations
+	// from parallel tools.
+	var onToolResultMu sync.Mutex
+	onToolResult := opts.OnToolResult
+	if onToolResult != nil {
+		onToolResult = func(result ToolResultContent) error {
+			onToolResultMu.Lock()
+			defer onToolResultMu.Unlock()
+			return opts.OnToolResult(result)
+		}
+	}
+
 	// Single coordinator goroutine that dispatches tools.
 	toolExecutionWg.Go(func() {
 		for req := range toolChan {
@@ -1685,7 +1697,7 @@ func (a *agent) processStepStream(ctx context.Context, stream StreamResponse, op
 				parallelSem <- struct{}{}
 				toolExecutionWg.Go(func() {
 					defer func() { <-parallelSem }()
-					result, isCriticalError := a.executeSingleTool(ctx, toolMap, execProviderToolMap, req.toolCall, opts.OnToolResult)
+					result, isCriticalError := a.executeSingleTool(ctx, toolMap, execProviderToolMap, req.toolCall, onToolResult)
 					toolStateMu.Lock()
 					toolResults = append(toolResults, result)
 					if isCriticalError && toolExecutionErr == nil {
@@ -1701,7 +1713,7 @@ func (a *agent) processStepStream(ctx context.Context, stream StreamResponse, op
 				})
 			} else {
 				sequentialMu.Lock()
-				result, isCriticalError := a.executeSingleTool(ctx, toolMap, execProviderToolMap, req.toolCall, opts.OnToolResult)
+				result, isCriticalError := a.executeSingleTool(ctx, toolMap, execProviderToolMap, req.toolCall, onToolResult)
 				toolStateMu.Lock()
 				toolResults = append(toolResults, result)
 				if isCriticalError && toolExecutionErr == nil {
