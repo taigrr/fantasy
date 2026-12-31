@@ -1666,71 +1666,6 @@ func (a *agent) processStepStream(ctx context.Context, stream StreamResponse, op
 		}
 	}
 
-	// All tool calls are now collected. Create the execution channel sized to
-	// avoid blocking during dispatch, start the coordinator, then flush the batch.
-	toolChan := make(chan toolExecutionRequest, len(pendingDispatches))
-	var toolExecutionWg sync.WaitGroup
-	var toolStateMu sync.Mutex
-	toolResults := make([]ToolResultContent, 0, len(pendingDispatches))
-	var toolExecutionErr error
-
-	// Semaphores for controlling parallelism.
-	parallelSem := make(chan struct{}, 5)
-	var sequentialMu sync.Mutex
-
-	// OnToolResult is serialized so callers never see concurrent invocations
-	// from parallel tools.
-	var onToolResultMu sync.Mutex
-	onToolResult := opts.OnToolResult
-	if onToolResult != nil {
-		onToolResult = func(result ToolResultContent) error {
-			onToolResultMu.Lock()
-			defer onToolResultMu.Unlock()
-			return opts.OnToolResult(result)
-		}
-	}
-
-	// Single coordinator goroutine that dispatches tools.
-	toolExecutionWg.Go(func() {
-		for req := range toolChan {
-			if req.parallel {
-				parallelSem <- struct{}{}
-				toolExecutionWg.Go(func() {
-					defer func() { <-parallelSem }()
-					result, isCriticalError := a.executeSingleTool(ctx, toolMap, execProviderToolMap, req.toolCall, onToolResult)
-					toolStateMu.Lock()
-					toolResults = append(toolResults, result)
-					if isCriticalError && toolExecutionErr == nil {
-						if errorResult, ok := result.Result.(ToolResultOutputContentError); ok && errorResult.Error != nil {
-							toolExecutionErr = &ToolExecutionError{
-								ToolName:   result.ToolName,
-								ToolCallID: result.ToolCallID,
-								Err:        errorResult.Error,
-							}
-						}
-					}
-					toolStateMu.Unlock()
-				})
-			} else {
-				sequentialMu.Lock()
-				result, isCriticalError := a.executeSingleTool(ctx, toolMap, execProviderToolMap, req.toolCall, onToolResult)
-				toolStateMu.Lock()
-				toolResults = append(toolResults, result)
-				if isCriticalError && toolExecutionErr == nil {
-					if errorResult, ok := result.Result.(ToolResultOutputContentError); ok && errorResult.Error != nil {
-						toolExecutionErr = &ToolExecutionError{
-							ToolName:   result.ToolName,
-							ToolCallID: result.ToolCallID,
-							Err:        errorResult.Error,
-						}
-					}
-				}
-				toolStateMu.Unlock()
-				sequentialMu.Unlock()
-			}
-		}
-	})
-
 	// Process buffered tool calls now that the finish reason is known.
 	// Abnormal finishes — length, content filter, provider error, unknown —
 	// can accompany arguments that were cut short: record the raw call in
@@ -1796,6 +1731,72 @@ func (a *agent) processStepStream(ctx context.Context, stream StreamResponse, op
 		// OnToolCall callbacks complete before any tool result is written.
 		pendingDispatches = append(pendingDispatches, toolExecutionRequest{toolCall: validatedToolCall, parallel: isParallel})
 	}
+
+	// Every OnToolCall callback has returned without error. Only now create the
+	// execution channel, sized to the batch, and start the coordinator, so an
+	// early return above cannot leak it.
+	toolChan := make(chan toolExecutionRequest, len(pendingDispatches))
+	var toolExecutionWg sync.WaitGroup
+	var toolStateMu sync.Mutex
+	toolResults := make([]ToolResultContent, 0, len(pendingDispatches))
+	var toolExecutionErr error
+
+	// Semaphores for controlling parallelism.
+	parallelSem := make(chan struct{}, 5)
+	var sequentialMu sync.Mutex
+
+	// OnToolResult is serialized so callers never see concurrent invocations
+	// from parallel tools.
+	var onToolResultMu sync.Mutex
+	onToolResult := opts.OnToolResult
+	if onToolResult != nil {
+		onToolResult = func(result ToolResultContent) error {
+			onToolResultMu.Lock()
+			defer onToolResultMu.Unlock()
+			return opts.OnToolResult(result)
+		}
+	}
+
+	// Single coordinator goroutine that dispatches tools.
+	toolExecutionWg.Go(func() {
+		for req := range toolChan {
+			if req.parallel {
+				parallelSem <- struct{}{}
+				toolExecutionWg.Go(func() {
+					defer func() { <-parallelSem }()
+					result, isCriticalError := a.executeSingleTool(ctx, toolMap, execProviderToolMap, req.toolCall, onToolResult)
+					toolStateMu.Lock()
+					toolResults = append(toolResults, result)
+					if isCriticalError && toolExecutionErr == nil {
+						if errorResult, ok := result.Result.(ToolResultOutputContentError); ok && errorResult.Error != nil {
+							toolExecutionErr = &ToolExecutionError{
+								ToolName:   result.ToolName,
+								ToolCallID: result.ToolCallID,
+								Err:        errorResult.Error,
+							}
+						}
+					}
+					toolStateMu.Unlock()
+				})
+			} else {
+				sequentialMu.Lock()
+				result, isCriticalError := a.executeSingleTool(ctx, toolMap, execProviderToolMap, req.toolCall, onToolResult)
+				toolStateMu.Lock()
+				toolResults = append(toolResults, result)
+				if isCriticalError && toolExecutionErr == nil {
+					if errorResult, ok := result.Result.(ToolResultOutputContentError); ok && errorResult.Error != nil {
+						toolExecutionErr = &ToolExecutionError{
+							ToolName:   result.ToolName,
+							ToolCallID: result.ToolCallID,
+							Err:        errorResult.Error,
+						}
+					}
+				}
+				toolStateMu.Unlock()
+				sequentialMu.Unlock()
+			}
+		}
+	})
 
 	// Dispatch all buffered tool calls now that every OnToolCall callback has
 	// been called, then close and wait. Dispatch only on an explicit
